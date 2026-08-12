@@ -13,6 +13,7 @@ import {
 } from '../lib/format.js';
 
 const MAX_CONCURRENCY = 3;
+const ALL_BROWSING_LEVELS = 31;
 
 export const browseTools: ToolModule = (reg) => {
   reg(
@@ -20,7 +21,7 @@ export const browseTools: ToolModule = (reg) => {
     {
       title: 'Search models',
       description:
-        'Search Civitai models (checkpoints, LoRAs, embeddings, etc). Returns names, base models, stats, trigger words, and AIR URNs for use with generation. Supports filtering by type, base model, tag, creator, and generation capability. Returns nextCursor for pagination.',
+        'Search Civitai models (checkpoints, LoRAs, embeddings, etc). Returns names, base models, stats, trigger words, and AIR URNs for use with generation. Supports filtering by type, base model, tag, creator, generation capability, and mature content. Returns nextCursor for pagination.',
       inputSchema: {
         query: z.string().optional().describe('Free-text search over model names/keywords'),
         type: z
@@ -33,6 +34,10 @@ export const browseTools: ToolModule = (reg) => {
         tag: z.string().optional().describe('Filter by tag name'),
         username: z.string().optional().describe('Filter by creator username'),
         supportsGeneration: z.boolean().optional().describe('Only models that support on-site generation'),
+        nsfw: z
+          .boolean()
+          .optional()
+          .describe('Include mature content through the highest available rating (subject to account/region limits)'),
         limit: z.number().int().min(1).max(100).default(12).describe('Max results to return'),
         cursor: z.string().optional().describe('Pagination cursor from a previous result'),
       },
@@ -58,6 +63,7 @@ export const browseTools: ToolModule = (reg) => {
         baseModels: args.baseModel,
         tag: args.tag,
         username: args.username,
+        nsfw: args.nsfw,
         cursor: args.cursor,
       };
       // When NOT client-filtering, push type/generation to the API directly.
@@ -156,7 +162,7 @@ export const browseTools: ToolModule = (reg) => {
     {
       title: 'Search images',
       description:
-        'Search Civitai images with full generation metadata (prompt, negative, sampler, steps, CFG, seed, resources). Filter by query, model, version, base model, creator, type. Returns nextCursor for pagination.',
+        'Search Civitai images with full generation metadata (prompt, negative, sampler, steps, CFG, seed, resources). Filter by query, model, version, base model, creator, type, and mature content. Returns nextCursor for pagination.',
       inputSchema: {
         query: z.string().optional().describe('Free-text search over prompts/tags'),
         modelId: z.number().int().optional().describe('Filter to images made with this model'),
@@ -166,6 +172,10 @@ export const browseTools: ToolModule = (reg) => {
         sort: z.string().optional().describe('Sort order (default "Most Reactions")'),
         period: z.string().optional().describe('Timeframe (default "AllTime")'),
         type: z.string().optional().describe('"image" or "video"'),
+        nsfw: z
+          .boolean()
+          .optional()
+          .describe('Include content through the highest available rating (subject to account/region limits)'),
         limit: z.number().int().min(1).max(100).default(12).describe('Max results'),
         cursor: z.string().optional().describe('Pagination cursor'),
       },
@@ -187,6 +197,7 @@ export const browseTools: ToolModule = (reg) => {
         baseModels: args.baseModel,
         username: args.username,
         type: args.type,
+        browsingLevel: args.nsfw ? ALL_BROWSING_LEVELS : undefined,
         cursor: args.cursor,
       });
       const items = data.items ?? [];
@@ -210,6 +221,10 @@ export const browseTools: ToolModule = (reg) => {
         'Fetch full generation metadata for image(s) by ID (batch, concurrency 3): prompt, negative prompt, sampler, steps, CFG, seed, and the resources used. There is no /images/:id endpoint upstream; this queries /images?imageId=<id>&withMeta=true.',
       inputSchema: {
         ids: z.array(z.number().int()).min(1).max(20).describe('Image IDs to fetch'),
+        nsfw: z
+          .boolean()
+          .optional()
+          .describe('Include content through the highest available rating (subject to account/region limits)'),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
@@ -218,6 +233,7 @@ export const browseTools: ToolModule = (reg) => {
         const data = await rest.get<{ items?: ImageLite[] }>('/images', {
           imageId: id,
           withMeta: true,
+          browsingLevel: args.nsfw ? ALL_BROWSING_LEVELS : undefined,
         });
         const item = data.items?.[0];
         if (!item) throw new Error(`No image found with ID ${id}`);
